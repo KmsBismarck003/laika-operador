@@ -36,7 +36,7 @@ const PermissionWall = ({ permission, label = 'esta función', children }) => {
       const isAllowed = Boolean(
         perms.all ||
         perms[permission] ||
-        (['gestor', 'operador'].includes(user?.role) && ['canViewUsers', 'canViewEventAnalytics', 'canViewStats', 'canValidateTickets', 'canAccessCart'].includes(permission))
+        (['gestor', 'operador'].includes(user?.role) && ['canViewUsers', 'canViewEventAnalytics', 'canViewStats', 'canValidateTickets', 'canAccessCart', 'canSellTickets', 'canViewTickets', 'canOverrideValidation', 'canScanMultipleEvents', 'canViewRealTimeAttendance', 'canViewEvents', 'canManageMyProfile'].includes(permission))
       )
       setHasPermission(isAllowed)
     } catch {
