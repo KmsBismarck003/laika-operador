@@ -1,131 +1,113 @@
 # Modulo Operador y Control de Acceso - LAIKA Club (laika-operador)
 
-Terminal web de control de acceso, validacion optica de boletos y gestion de incidencias en torniquetes y puertas para el personal de campo y staff de LAIKA Club.
+Terminal web de control de acceso, validacion optica de codigos QR, registro de accesos e incidencias en campo para el personal de staff y operadores de LAIKA Club.
 
 ---
 
 ## 1. Descripcion General
 
-El modulo `laika-operador` proporciona una interfaz optimizada para dispositivos portatiles, tablets y estaciones de computo instaladas en los puntos de acceso a eventos. Su objetivo primordial es ejecutar la lectura instantanea de codigos QR, verificar la autenticidad criptografica del pase digital en el microservicio transaccional de boletos, bloquear ingresos duplicados y documentar incidencias operativas en tiempo real.
-
-La aplicacion esta desacoplada del frontend publico y canaliza sus peticiones de forma segura mediante el API Gateway Pilgrim en el puerto 8000.
+`laika-operador` esta disenada para dispositivos moviles, tablets y estaciones de trabajo en puertas y torniquetes. Permite leer codigos QR mediante camara (`html5-qrcode`) o entrada manual, verificar el estado de cada boleto contra `laika_tickets` a traves de Pilgrim API Gateway (puerto 8000), consultar el historial de accesos, reportar incidencias y visualizar eventos asignados.
 
 ---
 
 ## 2. Stack Tecnologico
 
-- **Framework Web**: React 19.2.8
-- **Empaquetador y Servidor de Desarrollo**: Vite 8.2.2
-- **Escaneo Optico de Codigos QR (Camara / Dispositivo)**: html5-qrcode 2.3.8
-- **Enrutamiento**: React Router DOM 7.18.3
-- **Metricas y Visualizacion de Flujo de Entrada**: Recharts 3.10.1 y Plotly.js 4.0.0
-- **Comunicacion en Tiempo Real**: Socket.IO Client 4.8.3
-- **Estilos Modulares**: Styled-Components 6.5.3
-- **Iconografia**: Lucide React 1.41.0
-- **Linter de Alto Rendimiento**: Oxlint 1.79.0
-- **Cliente HTTP**: Axios 1.20.0
+Versiones exactas declaradas en `laika-operador/package.json`:
+
+- **Framework Web**: `react` `^19.2.8`, `react-dom` `^19.2.8`
+- **Empaquetador y Servidor**: `vite` `^8.2.2`, `@vitejs/plugin-react` `^6.1.0`
+- **Escaneo Optico QR**: `html5-qrcode` `^2.3.8`
+- **Enrutamiento**: `react-router-dom` `^7.18.3`
+- **Visualizacion de Metricas**: `recharts` `^3.10.1`, `plotly.js` `^4.0.0`, `react-plotly.js` `^4.1.0`
+- **Tiempo Real**: `socket.io-client` `^4.8.3`
+- **Estilos**: `styled-components` `^6.5.3`
+- **Autenticacion OAuth**: `@react-oauth/google` `^0.13.5`
+- **Cliente HTTP**: `axios` `^1.20.0`
+- **Iconografia**: `lucide-react` `^1.41.0`
+- **Linter**: `oxlint` `^1.79.0`
 
 ---
 
-## 3. Arquitectura y Comunicacion
+## 3. Arquitectura, Puerto y Rutas
 
-- **Puerto Local**: 3030 (rango de red asignado para el rol operador: 3030-3039)
-- **API Gateway (Pilgrim)**: `http://localhost:8000/api/staff` y `/api/tickets/verify`
-- **Mecanismo de Autenticacion**: Cabecera `Authorization: Bearer <token>` emitida con rol `operador` o `admin`.
+- **Puerto Local**: `3030` (`vite --port 3030 --host`).
+- **Gateway**: `http://localhost:8000` (Pilgrim API Gateway -> `laika_tickets` en 8202, `laika_stats` en 8103 y `laika_admin` en 8102).
+- **Control de Acceso**: `ProtectedRoute` valida roles `['operador', 'admin']` dentro de `DashboardLayout` (`src/App.jsx`). Incluye `MaintenanceGuard`, `SessionManager` y `useLBS`.
 
-```
-[ Camara / Scanner Fisico ]
-            |
-            v
-[ laika-operador (Vite SPA - Puerto 3030) ]
-            |
-            | Peticion POST /api/tickets/verify
-            v
-[ Pilgrim API Gateway (Puerto 8000) ]
-            |
-            +---> /api/tickets/verify  ---> Microservicio Tickets (Puerto 8202)
-            +---> /api/staff/*         ---> Microservicio Tickets / Admin (8202 / 8102)
-```
+### Mapa Real de Rutas (`src/routes/index.js`)
 
-### Logica de Validacion y Maquina de Estados
-Cada lectura de boleto transita por la maquina de estados del microservicio `laika_tickets`:
-- `VALID_ACCESS`: Boleto legitimo, titular identificado y puerta habilitada. El estado transmuta inmediatamente de `active` a `used` para invalidar segundas lecturas.
-- `ALREADY_REDEEMED`: Boleto ya canjeado previamente. Se emite alerta inmediata en pantalla con la hora exacta del ingreso original para neutralizar fraude o duplicacion de capturas de pantalla.
-- `INVALID_CODE`: El codigo escaneado no corresponde a ningun registro en la base de datos o fue revocado por cancelacion/reembolso.
+| Ruta | Vista / Componente | Roles | Descripcion |
+| :--- | :--- | :--- | :--- |
+| `/login` | `Login` | Publico | Inicio de sesion del operador |
+| `/auth-sync` | `AuthSync` | Publico | Sincronizacion de sesion |
+| `/staff/dashboard` | `StaffTerminalDashboard` | `operador`, `admin` | Panel principal del staff |
+| `/staff` | `StaffTerminal` | `operador`, `admin` | Lector optico y terminal de validacion de entradas |
+| `/staff/history` | `StaffHistory` | `operador`, `admin` | Registro historico de accesos validados |
+| `/staff/incidents` | `StaffIncidents` | `operador`, `admin` | Reporte y gestion de problemas en puerta |
+| `/staff/events` | `AssignedEvents` | `operador`, `admin` | Eventos asignados al operador |
+
+### Estados de Validacion de Boletos
+La terminal procesa las respuestas de verificacion y canje del microservicio de boletos (`VALID_ACCESS`, `ALREADY_REDEEMED`, `INVALID_CODE`, `REVOKED_TICKET`, `TRANSFERRED_TICKET`, `PENDING_CLAIM`), bloqueando reingresos duplicados cuando el boleto pasa de `active` a `used`.
 
 ---
 
-## 4. Funcionalidades Principales
+## 4. Estructura del Proyecto
 
-1. **Terminal de Escaneo Optico de Alta Velocidad**:
-   - Acceso nativo a la camara trasera de dispositivos moviles o lectores USB.
-   - Procesamiento de video continuo con deteccion automatica de codigos QR.
-   - Entrada manual asistida para ingreso de codigos alfanumericos de contingencia.
-
-2. **Indicador Visual y Sonoro de Estatus de Acceso**:
-   - Respuesta inmediata en pantalla con senales visuales de alto contraste (verde para autorizacion, rojo para rechazo, amarillo para advertencia).
-   - Informacion del titular, zona, fila y numero de asiento asignado.
-
-3. **Registro y Clasificacion de Incidencias**:
-   - Registro instantaneo de anomalias (boleto danado, persona no acreditada, asiento duplicado, solicitud de atencion especial).
-   - Notificacion directa al equipo de administracion central.
-
-4. **Contador de Aforo en Puerta**:
-   - Conteo acumulado de asistentes ingresados por puerta asignada.
-   - Indicador de ritmo de ingreso por minuto.
-
----
-
-## 5. Estructura del Proyecto
-
-```
+```text
 laika-operador/
 ├── src/
-│   ├── components/          # Componentes visuales y terminal de escaneo
-│   │   ├── Scanner/         # Integracion con html5-qrcode
-│   │   ├── StatusBadge/     # Indicadores semanticos de validacion
-│   │   └── IncidentForm/    # Formulario rapido de reporte
-│   ├── hooks/               # Custom hooks de validacion y camara
-│   ├── pages/               # Vistas de la terminal operativa
-│   │   ├── Terminal/        # Pantalla principal de escaneo de boletos
-│   │   ├── Incidents/       # Bitacora de contingencias de acceso
-│   │   └── Metrics/         # Graficas de afluencia por torniquete
-│   ├── services/            # Clientes HTTP para comunicacion con la API
-│   ├── styles/              # Paleta dark contrast adaptada para campo
-│   ├── App.jsx              # Enrutador
-│   └── main.jsx             # Punto de entrada
+│   ├── assets/                     # Recursos estaticos
+│   ├── components/                 # Componentes UI, Guards (ProtectedRoute, MaintenanceGuard, SessionManager), notificaciones
+│   ├── context/                    # AuthProvider, ThemeProvider, NotificationProvider, SystemProvider, SkeletonProvider, CartProvider
+│   ├── core/                       # Configuracion y nucleo
+│   ├── features/                   # Modulos por dominio
+│   ├── hooks/                      # Custom hooks (incluye useLBS)
+│   ├── layouts/                    # MainLayout, DashboardLayout
+│   ├── pages/
+│   │   ├── AuthSync.jsx            # Sincronizacion de autenticacion
+│   │   ├── Login/                  # Vista de acceso
+│   │   └── staff/
+│   │       ├── StaffDashboard.jsx  # Dashboard operativo
+│   │       ├── StaffTerminal.jsx   # Terminal de escaneo
+│   │       ├── StaffHistory.jsx    # Historial de accesos
+│   │       ├── StaffIncidents.jsx  # Incidencias
+│   │       ├── components/         # QRScanner, Scanner/, StaffBoxOffice, StaffHelpDesk, StaffHistoryList, StaffStats, StatusMessage, TicketInfo, bento/, Layout/
+│   │       ├── hooks/              # useOperatorDashboard, useStaffTerminal
+│   │       └── views/              # AssignedEvents, StaffIncidents, StaffTerminalDashboard
+│   ├── routes/
+│   │   └── index.js                # Configuracion de rutas del operador
+│   ├── services/                   # Clientes HTTP
+│   ├── styles/                     # Hojas de estilo y tokens
+│   ├── utils/                      # Utilidades
+│   ├── App.jsx                     # Composicion principal
+│   └── index.jsx                   # Punto de entrada
 ├── package.json
 └── vite.config.js
 ```
 
 ---
 
-## 6. Instalacion y Puesta en Marcha
+## 5. Instalacion y Ejecucion
 
 ### Prerrequisitos
-- Node.js version 18 o superior.
-- Navegador con permisos de acceso a camara (HTTPS o localhost).
-- API Gateway Pilgrim activo en el puerto 8000.
+- Node.js 18 o superior.
+- Navegador con permisos de camara (`localhost` o HTTPS) para escaneo QR.
+- Pilgrim API Gateway activo en el puerto `8000`.
 
-### Instalacion de Dependencias
+### Comandos Disponibles (`package.json`)
 ```bash
 cd laika-operador
 npm install
-```
 
-### Ejecucion en Entorno de Desarrollo
-```bash
+# Servidor de desarrollo en http://localhost:3030
 npm run dev
-```
-La aplicacion estara disponible en `http://localhost:3030`. Para pruebas desde dispositivos moviles en la misma red local, accede mediante la IP local de la maquina anfitriona (ejemplo: `http://192.168.1.X:3030`).
 
-### Analisis Estatico con Oxlint
-```bash
+# Analisis estatico con Oxlint
 npm run lint
-```
 
-### Compilacion para Produccion
-```bash
+# Compilacion de produccion (salida en dist/)
 npm run build
+
+# Previsualizacion del build
+npm run preview
 ```
-Genera la distribucion para despliegue en servidores web o quioscos en `dist/`.
