@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import Icon from '../../components/Icons/Icons'
 import '../admin/AdminDashboard.css'
 
-const API_HOST = process.env.REACT_APP_API_HOST || 'http://localhost:8000'
+import { API_HOST } from '../../services/apiClient'
 
 export default function UserProfile() {
   const { success, error: showError } = useNotification()
